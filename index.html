@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeckLegends - Auto Runes Generator</title>
+    <style>
+        :root {
+            --bg-color: #0a0a0c;
+            --panel-bg: #1e2328;
+            --gold: #c8aa6e;
+            --gold-hover: #f0e6d2;
+            --text-main: #f0e6d2;
+            --text-muted: #a09b8c;
+            --border-color: #3c3c41;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        h1 {
+            color: var(--gold);
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 5px;
+        }
+
+        p.subtitle {
+            color: var(--text-muted);
+            margin-bottom: 30px;
+        }
+
+        .container {
+            display: flex;
+            gap: 40px;
+            background: var(--panel-bg);
+            padding: 30px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .column {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            width: 300px;
+        }
+
+        h2 {
+            font-size: 1.2rem;
+            color: var(--gold);
+            text-align: center;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+            margin-top: 0;
+        }
+
+        .row {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+        }
+
+        .icon-btn {
+            background: none;
+            border: 2px solid transparent;
+            border-radius: 50%;
+            cursor: pointer;
+            padding: 2px;
+            transition: all 0.2s;
+            filter: grayscale(100%) opacity(0.5);
+        }
+
+        .icon-btn img {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: block;
+        }
+
+        /* Tamaños específicos */
+        .path-row .icon-btn img { width: 40px; height: 40px; }
+        .keystone-row .icon-btn img { width: 56px; height: 56px; }
+        .stat-row .icon-btn img { width: 32px; height: 32px; }
+
+        .icon-btn:hover {
+            filter: grayscale(0%) opacity(0.8);
+            border-color: var(--text-muted);
+        }
+
+        .icon-btn.active {
+            filter: grayscale(0%) opacity(1);
+            border-color: var(--gold);
+            box-shadow: 0 0 10px rgba(200, 170, 110, 0.5);
+        }
+
+        .output-section {
+            margin-top: 30px;
+            width: 100%;
+            max-width: 680px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 15px;
+            background: #010a13;
+            border: 1px solid var(--gold);
+            color: #fff;
+            font-size: 1.2rem;
+            font-family: monospace;
+            text-align: center;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+
+        .copy-btn {
+            background: var(--gold);
+            color: #000;
+            border: none;
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            text-transform: uppercase;
+            transition: background 0.2s;
+        }
+
+        .copy-btn:hover {
+            background: var(--gold-hover);
+        }
+
+        .instructions {
+            background: rgba(200, 170, 110, 0.1);
+            border-left: 4px solid var(--gold);
+            padding: 10px 15px;
+            font-size: 0.9rem;
+            margin-bottom: 20px;
+            max-width: 680px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>DeckLegends Auto-Runes</h1>
+    <p class="subtitle">Select your runes to generate the exact ID string for your Stream Deck plugin.</p>
+
+    <div class="instructions">
+        <strong>How to use:</strong> Select your Primary Path, Secondary Path, all runes, and 3 stat shards. Once the string is generated below, click Copy and paste it directly into your Stream Deck property inspector.
+    </div>
+
+    <div class="container">
+        <div class="column" id="primary-col">
+            <h2>Primary Path</h2>
+            <div class="row path-row" id="primary-paths"></div>
+            <div id="primary-runes-container"></div>
+        </div>
+
+        <div class="column" id="secondary-col">
+            <h2>Secondary Path</h2>
+            <div class="row path-row" id="secondary-paths"></div>
+            <div id="secondary-runes-container"></div>
+            
+            <h2 style="margin-top: 20px;">Stat Shards</h2>
+            <div id="stats-container"></div>
+        </div>
+    </div>
+
+    <div class="output-section">
+        <input type="text" id="output-string" readonly placeholder="Waiting for full selection...">
+        <button class="copy-btn" onclick="copyToClipboard()">Copy to Clipboard</button>
+    </div>
+
+    <script>
+        // Riot Data Dragon API
+        const DDAT_VERSION = '14.3.1'; 
+        const BASE_IMG_URL = `https://ddragon.leagueoflegends.com/cdn/img/`;
+        
+        // Estado de la aplicación
+        let runesData = [];
+        let state = {
+            primaryPath: null,
+            secondaryPath: null,
+            primaryRunes: [null, null, null, null], // Keystone + 3 runas
+            secondaryRunes: [null, null], // Max 2
+            stats: [null, null, null]
+        };
+
+        // Stat Shards IDs Hardcodeados (Riot no los incluye en la API de runas principal)
+        const statShards = [
+            [{id: 5008, icon: 'perk-images/StatMods/StatModsAdaptiveForceIcon.png'}, {id: 5005, icon: 'perk-images/StatMods/StatModsAttackSpeedIcon.png'}, {id: 5007, icon: 'perk-images/StatMods/StatModsCDRIcon.png'}],
+            [{id: 5008, icon: 'perk-images/StatMods/StatModsAdaptiveForceIcon.png'}, {id: 5010, icon: 'perk-images/StatMods/StatModsMovementSpeedIcon.png'}, {id: 5001, icon: 'perk-images/StatMods/StatModsHealthScalingIcon.png'}],
+            [{id: 5011, icon: 'perk-images/StatMods/StatModsHealthPlusIcon.png'}, {id: 5013, icon: 'perk-images/StatMods/StatModsTenacityIcon.png'}, {id: 5001, icon: 'perk-images/StatMods/StatModsHealthScalingIcon.png'}]
+        ];
+
+        async function init() {
+            try {
+                const response = await fetch(`https://ddragon.leagueoflegends.com/cdn/${DDAT_VERSION}/data/en_US/runesReforged.json`);
+                runesData = await response.json();
+                renderPaths();
+                renderStats();
+            } catch (error) {
+                console.error("Error loading rune data", error);
+                document.getElementById('output-string').value = "Error loading data. Check console.";
+            }
+        }
+
+        function renderPaths() {
+            const pContainer = document.getElementById('primary-paths');
+            const sContainer = document.getElementById('secondary-paths');
+            pContainer.innerHTML = ''; sContainer.innerHTML = '';
+
+            runesData.forEach(tree => {
+                // Primary path buttons
+                pContainer.appendChild(createBtn(tree.icon, tree.id, state.primaryPath === tree.id, () => setPrimaryPath(tree)));
+                // Secondary path buttons
+                if (state.primaryPath !== tree.id) {
+                    sContainer.appendChild(createBtn(tree.icon, tree.id, state.secondaryPath === tree.id, () => setSecondaryPath(tree)));
+                }
+            });
+        }
+
+        function setPrimaryPath(tree) {
+            state.primaryPath = tree.id;
+            state.primaryRunes = [null, null, null, null]; // Reset
+            if (state.secondaryPath === tree.id) {
+                state.secondaryPath = null;
+                state.secondaryRunes = [null, null];
+                document.getElementById('secondary-runes-container').innerHTML = '';
+            }
+            renderPaths();
+            
+            const container = document.getElementById('primary-runes-container');
+            container.innerHTML = '';
+            
+            tree.slots.forEach((slot, rowIndex) => {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = `row ${rowIndex === 0 ? 'keystone-row' : ''}`;
+                slot.runes.forEach(rune => {
+                    rowDiv.appendChild(createBtn(rune.icon, rune.id, state.primaryRunes[rowIndex] === rune.id, () => {
+                        state.primaryRunes[rowIndex] = rune.id;
+                        setPrimaryPath(tree); // Re-render para actualizar estado visual
+                    }));
+                });
+                container.appendChild(rowDiv);
+            });
+            updateOutput();
+        }
+
+        function setSecondaryPath(tree) {
+            state.secondaryPath = tree.id;
+            state.secondaryRunes = [null, null]; // Reset
+            renderPaths();
+
+            const container = document.getElementById('secondary-runes-container');
+            container.innerHTML = '';
+
+            // Saltamos la fila 0 (Keystones)
+            for (let i = 1; i < tree.slots.length; i++) {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'row';
+                tree.slots[i].runes.forEach(rune => {
+                    const isSelected = state.secondaryRunes.includes(rune.id);
+                    rowDiv.appendChild(createBtn(rune.icon, rune.id, isSelected, () => {
+                        handleSecondaryRuneClick(rune.id);
+                        setSecondaryPath(tree); // Re-render
+                    }));
+                });
+                container.appendChild(rowDiv);
+            }
+            updateOutput();
+        }
+
+        function handleSecondaryRuneClick(runeId) {
+            if (state.secondaryRunes.includes(runeId)) {
+                // Si ya está seleccionada, la quitamos
+                state.secondaryRunes = state.secondaryRunes.map(id => id === runeId ? null : id);
+            } else {
+                // Añadimos la nueva. Lógica simplificada: Reemplaza la primera vacía, o la más antigua (índice 0).
+                if (state.secondaryRunes[0] === null) state.secondaryRunes[0] = runeId;
+                else if (state.secondaryRunes[1] === null) state.secondaryRunes[1] = runeId;
+                else {
+                    state.secondaryRunes[0] = state.secondaryRunes[1];
+                    state.secondaryRunes[1] = runeId;
+                }
+            }
+        }
+
+        function renderStats() {
+            const container = document.getElementById('stats-container');
+            statShards.forEach((row, rowIndex) => {
+                const rowDiv = document.createElement('div');
+                rowDiv.className = 'row stat-row';
+                row.forEach(stat => {
+                    rowDiv.appendChild(createBtn(stat.icon, stat.id, state.stats[rowIndex] === stat.id, () => {
+                        state.stats[rowIndex] = stat.id;
+                        container.innerHTML = '';
+                        renderStats(); // Re-render
+                    }));
+                });
+                container.appendChild(rowDiv);
+            });
+        }
+
+        function createBtn(iconPath, id, isActive, onClick) {
+            const btn = document.createElement('button');
+            btn.className = `icon-btn ${isActive ? 'active' : ''}`;
+            const img = document.createElement('img');
+            img.src = `${BASE_IMG_URL}${iconPath}`;
+            btn.appendChild(img);
+            btn.onclick = onClick;
+            return btn;
+        }
+
+        function updateOutput() {
+            const isPrimaryComplete = state.primaryPath && !state.primaryRunes.includes(null);
+            const isSecondaryComplete = state.secondaryPath && state.secondaryRunes.filter(x => x !== null).length === 2;
+            const isStatsComplete = !state.stats.includes(null);
+
+            const outputEl = document.getElementById('output-string');
+            
+            if (isPrimaryComplete && isSecondaryComplete && isStatsComplete) {
+                const finalArray = [
+                    state.primaryPath,
+                    state.secondaryPath,
+                    ...state.primaryRunes,
+                    ...state.secondaryRunes.filter(x => x !== null),
+                    ...state.stats
+                ];
+                outputEl.value = finalArray.join(', ');
+            } else {
+                outputEl.value = "";
+            }
+        }
+
+        function copyToClipboard() {
+            const outputEl = document.getElementById('output-string');
+            if (!outputEl.value || outputEl.value === "") {
+                alert("Please select all runes and stats first!");
+                return;
+            }
+            outputEl.select();
+            document.execCommand("copy");
+            
+            const btn = document.querySelector('.copy-btn');
+            const originalText = btn.innerText;
+            btn.innerText = "COPIED!";
+            btn.style.background = "#4CAF50";
+            
+            setTimeout(() => {
+                btn.innerText = originalText;
+                btn.style.background = "var(--gold)";
+            }, 2000);
+        }
+
+        // Iniciar
+        init();
+    </script>
+</body>
+</html>
